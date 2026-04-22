@@ -3,33 +3,45 @@ import { supabase } from './lib/supabase';
 
 const App = () => {
   const [activeUser, setActiveUser] = useState(localStorage.getItem('social_user') || null);
-  const [levels, setLevels] = useState({ Manuel: 50, Noah: 50 });
+  const [levels, setLevels] = useState({ Noemy: 50, Lisseth: 50 });
 
-  // Cargar datos iniciales y suscribirse a cambios en tiempo real
+  // 1. Sincronización en tiempo real
   useEffect(() => {
-    fetchLevels();
+    fetchInitialLevels();
 
     const channel = supabase
-      .channel('schema-db-changes')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'social_batteries' }, (payload) => {
-        setLevels(prev => ({ ...prev, [payload.new.user_name]: payload.new.level }));
+      .channel('social-updates')
+      .on('postgres_changes', { 
+        event: 'UPDATE', 
+        schema: 'public', 
+        table: 'social_batteries' 
+      }, (payload) => {
+        setLevels(prev => ({ 
+          ...prev, 
+          [payload.new.user_name]: payload.new.level 
+        }));
       })
       .subscribe();
 
     return () => supabase.removeChannel(channel);
   }, []);
 
-  const fetchLevels = async () => {
+  const fetchInitialLevels = async () => {
     const { data } = await supabase.from('social_batteries').select('user_name, level');
     if (data) {
-      const newLevels = {};
-      data.forEach(item => newLevels[item.user_name] = item.level);
-      setLevels(newLevels);
+      const dbLevels = {};
+      data.forEach(item => {
+        if (item.user_name === 'Noemy' || item.user_name === 'Lisseth') {
+          dbLevels[item.user_name] = item.level;
+        }
+      });
+      setLevels(prev => ({ ...prev, ...dbLevels }));
     }
   };
 
+  // 2. Actualizar nivel al deslizar
   const handleLevelChange = async (userName, newLevel) => {
-    if (activeUser !== userName) return; // Solo puedes cambiar tu propia batería
+    if (activeUser !== userName) return; // Solo puedes mover tu propia batería
 
     const levelInt = parseInt(newLevel);
     setLevels(prev => ({ ...prev, [userName]: levelInt }));
@@ -45,29 +57,30 @@ const App = () => {
     localStorage.setItem('social_user', name);
   };
 
+  // 3. Lógica de colores dinámica
   const getBatteryColor = (level) => {
-    if (level <= 25) return 'bg-red-500';
-    if (level <= 50) return 'bg-orange-500';
-    if (level <= 75) return 'bg-yellow-400';
+    if (level <= 20) return 'bg-red-600';
+    if (level <= 45) return 'bg-orange-500';
+    if (level <= 70) return 'bg-yellow-400';
     return 'bg-green-500';
   };
 
   const Battery = ({ name, level }) => (
-    <div className="flex flex-col items-center w-full mb-12">
-      <div className="flex justify-between w-64 mb-2 font-bold text-gray-700 uppercase tracking-wider">
-        <span>{name}</span>
-        <span>{level}%</span>
+    <div className="flex flex-col items-center w-full mb-16">
+      <div className="flex justify-between w-64 mb-3 font-bold text-gray-700">
+        <span className="text-lg tracking-tight">{name}</span>
+        <span className="text-lg">{level}%</span>
       </div>
       
       <div className="relative flex items-center">
         {/* Cuerpo de la batería */}
-        <div className="w-64 h-32 border-4 border-black rounded-2xl relative overflow-hidden bg-gray-50 shadow-inner">
+        <div className="w-64 h-32 border-4 border-gray-900 rounded-2xl relative overflow-hidden bg-gray-100 shadow-inner">
           <div 
-            className={`h-full transition-all duration-300 ${getBatteryColor(level)}`}
+            className={`h-full transition-all duration-200 ease-out ${getBatteryColor(level)}`}
             style={{ width: `${level}%` }}
           />
           
-          {/* Slider invisible para el "deslizamiento" */}
+          {/* Slider invisible para deslizar con el dedo */}
           {activeUser === name && (
             <input
               type="range"
@@ -80,25 +93,28 @@ const App = () => {
           )}
         </div>
         {/* Punta de la batería */}
-        <div className="w-4 h-12 bg-black rounded-r-lg -ml-0.5"></div>
+        <div className="w-4 h-12 bg-gray-900 rounded-r-lg -ml-0.5"></div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-white flex flex-col items-center p-6 font-sans select-none">
-      <h1 className="text-2xl font-black mb-8 text-gray-800">BATERÍA SOCIAL</h1>
+    <div className="min-h-screen bg-white flex flex-col items-center p-8 font-sans select-none">
+      <header className="text-center mb-10">
+        <h1 className="text-3xl font-black tracking-tighter text-gray-900">BATERÍA SOCIAL</h1>
+        <p className="text-gray-400 text-sm mt-1">Desliza para actualizar tu estado</p>
+      </header>
 
       {/* Selector de Usuario */}
-      <div className="flex gap-4 mb-12">
-        {['Manuel', 'Noah'].map((name) => (
+      <div className="flex gap-4 mb-14 bg-gray-100 p-1.5 rounded-full">
+        {['Noemy', 'Lisseth'].map((name) => (
           <button
             key={name}
             onClick={() => selectUser(name)}
-            className={`px-6 py-2 rounded-full font-bold transition-all ${
+            className={`px-8 py-2.5 rounded-full font-bold transition-all duration-300 ${
               activeUser === name 
-                ? 'bg-black text-white scale-105 shadow-lg' 
-                : 'bg-gray-200 text-gray-500'
+                ? 'bg-white text-black shadow-md scale-105' 
+                : 'text-gray-400 hover:text-gray-600'
             }`}
           >
             {name}
@@ -106,17 +122,19 @@ const App = () => {
         ))}
       </div>
 
-      {/* Contenedor de Baterías */}
-      <div className="w-full max-w-sm flex flex-col items-center">
-        <Battery name="Manuel" level={levels.Manuel} />
-        <Battery name="Noah" level={levels.Noah} />
-      </div>
+      {/* Área de Baterías */}
+      <main className="w-full max-w-xs flex flex-col items-center">
+        <Battery name="Noemy" level={levels.Noemy} />
+        <Battery name="Lisseth" level={levels.Lisseth} />
+      </main>
 
-      <p className="mt-auto text-xs text-gray-400 text-center">
-        {activeUser 
-          ? `Controlando como ${activeUser}` 
-          : 'Selecciona un usuario para empezar'}
-      </p>
+      <footer className="mt-auto pt-10">
+        <div className={`px-4 py-1.5 rounded-full text-xs font-medium border ${
+          activeUser ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-500'
+        }`}>
+          {activeUser ? `Sesión activa: ${activeUser}` : '⚠️ Selecciona quién eres arriba'}
+        </div>
+      </footer>
     </div>
   );
 };
